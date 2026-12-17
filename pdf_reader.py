@@ -1,21 +1,21 @@
 
 from pypdf import PdfReader
 
-# Load PDF
-reader = PdfReader("papers/sample.pdf")
+def extract_pdf_pages(pdf_path):
+    reader = PdfReader(pdf_path)
 
-# Store extracted text
-all_text = ""
+    pages = []
 
-# Read every page
-for page_number, page in enumerate(reader.pages, start=1):
-    text = page.extract_text() or ""
-    all_text += text + "\n"
+    for page_number, page in enumerate(reader.pages, start=1):
+        text = page.extract_text() or ""
 
-# Save extracted text
-with open("extracted_text.txt", "w", encoding="utf-8") as file:
-    file.write(all_text)
+        if text.strip():
+            pages.append({
+                "page": page_number,
+                "text": text
+            })
 
-print("PDF text extracted successfully!")
-print("Total pages:", len(reader.pages))
-print("Text saved in extracted_text.txt")
+    print("PDF text extracted successfully!")
+    print("Total pages:", len(reader.pages))
+
+    return pages

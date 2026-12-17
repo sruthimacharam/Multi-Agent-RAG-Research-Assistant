@@ -1,13 +1,16 @@
 
+import re
+
 def evaluate_answer(answer, sources):
     """
-    Basic evaluation of RAG answer grounding.
-    Checks whether an answer has supporting retrieved sources.
+    Evaluate answer generation, source availability,
+    and valid page citations.
     """
 
     if not answer or not answer.strip():
         return {
             "status": "Failed",
+            "score": "0/3",
             "source_count": len(sources),
             "checks": {
                 "answer_generated": False,
@@ -16,9 +19,24 @@ def evaluate_answer(answer, sources):
             }
         }
 
-    answer_lower = answer.lower()
+    # Get valid page numbers from retrieved sources
+    available_pages = {
+        str(source.get("page_number"))
+        for source in sources
+        if source.get("page_number") not in (None, "", "Unknown")
+    }
 
-    citation_present = "[page" in answer_lower or "page " in answer_lower
+    # Find citations such as [Page 3] or Page 3
+    cited_pages = set(
+        re.findall(
+            r"\[?\bpage\s+(\d+)\]?",
+            answer,
+            flags=re.IGNORECASE
+        )
+    )
+
+    # Citation must match a retrieved page
+    citation_present = bool(cited_pages & available_pages)
 
     checks = {
         "answer_generated": True,
@@ -32,5 +50,7 @@ def evaluate_answer(answer, sources):
         "status": "Passed" if passed == 3 else "Needs Improvement",
         "score": f"{passed}/3",
         "source_count": len(sources),
+        "cited_pages": sorted(cited_pages),
+        "available_pages": sorted(available_pages),
         "checks": checks
     }

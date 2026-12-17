@@ -3,21 +3,21 @@ from langchain_ollama import ChatOllama
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
 
-from agents import run_all_agents
 from evaluation import evaluate_answer
 
-from contextlib import redirect_stdout
-from io import StringIO
 
-
-# ---------------- EMBEDDING MODEL ----------------
+# -----------------------------
+# 1. EMBEDDING MODEL
+# -----------------------------
 
 embedding_model = HuggingFaceEmbeddings(
     model_name="sentence-transformers/all-MiniLM-L6-v2"
 )
 
 
-# ---------------- VECTOR DATABASE ----------------
+# -----------------------------
+# 2. VECTOR DATABASE
+# -----------------------------
 
 vector_store = Chroma(
     collection_name="research_papers",
@@ -26,22 +26,56 @@ vector_store = Chroma(
 )
 
 
-# ---------------- LOCAL LLM ----------------
+# -----------------------------
+# 3. LOCAL LLM
+# -----------------------------
 
 llm = ChatOllama(
     model="qwen2.5:3b",
     temperature=0,
-    num_predict=600
+    num_predict=250,
+    keep_alive="10m"
 )
 
 
-# ---------------- QUESTION ANSWERING ----------------
+# -----------------------------
+# HELPER: FORMAT SOURCES
+# -----------------------------
+
+def format_sources(results):
+    sources = []
+
+    for i, doc in enumerate(results):
+        sources.append({
+            "chunk": i + 1,
+            "page_number": doc.metadata.get(
+                "page_number", "Unknown"
+            ),
+            "content": doc.page_content
+        })
+
+    return sources
+
+
+def build_context(results):
+    return "\n\n".join(
+        [
+            f"[Page {doc.metadata.get('page_number', 'Unknown')}]\n"
+            f"{doc.page_content}"
+            for doc in results
+        ]
+    )
+
+
+# -----------------------------
+# 4. NORMAL QUESTION ANSWERING
+# -----------------------------
 
 def analyze_question(query, paper_id):
 
     results = vector_store.similarity_search(
         query,
-        k=5,
+        k=3,
         filter={"paper_id": paper_id}
     )
 
@@ -56,218 +90,206 @@ def analyze_question(query, paper_id):
             "evaluation": evaluate_answer("", [])
         }
 
-    context = "\n\n".join(
-        [
-            f"[Page {doc.metadata.get('page_number', 'Unknown')}]\n"
-            f"{doc.page_content}"
-            for doc in results
-        ]
-    )
+    context = build_context(results)
 
+    print("\n========== RETRIEVED CONTEXT ==========")
+    print(context)
+    print("=======================================\n")
+
+   
     prompt = f"""
-You are an expert research paper assistant.
+You are an academic research paper assistant.
 
-Answer using ONLY the supplied context.
+Answer the question using ONLY the supplied context.
 
-Rules:
-- Do not invent facts.
-- Cite page numbers for factual claims.
-- If information is unavailable, say:
-  Not mentioned in the provided context.
-- Be clear and concise.
+IMPORTANT INSTRUCTIONS:
+1. Read all the context carefully before answering.
+2. If the context contains relevant information, answer using it.
+3. Add a page citation to every factual point.
+4. Use the exact citation format: [Page 3].
+5. Only use page numbers shown in the context.
+6. Do not say information is missing if relevant evidence
+   is present in the context.
+7. If the context genuinely does not contain the answer,
+   say: Not mentioned in the provided context.
+8. Never invent information.
 
-Context:
+CONTEXT:
 {context}
 
-Question:
+QUESTION:
 {query}
 
-Answer:
+Write a clear, concise answer with page citations.
+
+ANSWER:
 """
+
 
     response = llm.invoke(prompt)
 
-    # Run analysis agents
-    agent_output = StringIO()
+    answer = response.content
 
-    with redirect_stdout(agent_output):
-        run_all_agents(context)
+    sources = format_sources(results)
 
-    # Prepare source information
-    sources = []
-
-    for i, doc in enumerate(results):
-
-        sources.append({
-            "chunk": i + 1,
-            "page_number": doc.metadata.get(
-                "page_number", "Unknown"
-            ),
-            "content": doc.page_content
-        })
-
-    # Evaluate generated answer
     evaluation = evaluate_answer(
-        response.content,
+        answer,
         sources
     )
 
     return {
         "question": query,
         "paper_id": paper_id,
-        "answer": response.content,
+        "answer": answer,
         "retrieved_chunks": len(results),
         "sources": sources,
-        "agent_analysis": agent_output.getvalue(),
+        "agent_analysis": "",
         "evaluation": evaluation
     }
 
 
-# ---------------- PAPER COMPARISON ----------------
+# -----------------------------
+# 5. RESEARCH PAPER COMPARISON
+# -----------------------------
 
 def compare_papers(paper_id_1, paper_id_2):
 
-    paper1_results = vector_store.similarity_search(
-        "research objective methodology results limitations",
-        k=2,
+    query = (
+        "research objective methodology dataset "
+        "experiments results limitations conclusion"
+    )
+
+    results_1 = vector_store.similarity_search(
+        query,
+        k=4,
         filter={"paper_id": paper_id_1}
     )
 
-    paper2_results = vector_store.similarity_search(
-        "research objective methodology results limitations",
-        k=2,
+    results_2 = vector_store.similarity_search(
+        query,
+        k=4,
         filter={"paper_id": paper_id_2}
     )
 
-    if not paper1_results or not paper2_results:
+    if not results_1 or not results_2:
         return {
-            "error": "One or both papers have no retrievable content."
+            "comparison_report":
+            "Unable to compare papers. Please ensure both papers "
+            "are uploaded and contain readable text."
         }
 
-    paper1_context = "\n\n".join(
-        [
-            f"[Page {doc.metadata.get('page_number', 'Unknown')}]\n"
-            f"{doc.page_content}"
-            for doc in paper1_results
-        ]
-    )
-
-    paper2_context = "\n\n".join(
-        [
-            f"[Page {doc.metadata.get('page_number', 'Unknown')}]\n"
-            f"{doc.page_content}"
-            for doc in paper2_results
-        ]
-    )
+    context_1 = build_context(results_1)
+    context_2 = build_context(results_2)
 
     prompt = f"""
-You are an academic research comparison assistant.
+You are an expert academic research analyst.
 
-Compare these two papers using ONLY their contexts.
+Compare the following two research papers using ONLY
+the supplied information.
 
 PAPER 1:
-{paper1_context}
+{context_1}
 
 PAPER 2:
-{paper2_context}
+{context_2}
 
-Create a concise report under 400 words.
+Prepare a structured comparison covering:
 
-Include:
 1. Research objectives
-2. Dataset comparison
-3. Methodology comparison
-4. Models and algorithms
-5. Evaluation metrics
-6. Results comparison
-7. Limitations
-8. Key differences
-9. Overall analysis
+2. Problem statements
+3. Methodologies
+4. Datasets
+5. Techniques and algorithms
+6. Experimental results
+7. Strengths
+8. Limitations
+9. Future research opportunities
 
 Rules:
-- Clearly distinguish Paper 1 and Paper 2.
-- Cite page numbers for factual claims.
 - Do not invent information.
-- If something is unavailable, say so.
-- Use concise bullet points.
+- Clearly distinguish the two papers.
+- Mention page numbers when available.
+- If information is unavailable, state that.
+- Keep the report within 800 words.
+
+COMPARISON REPORT:
 """
 
     response = llm.invoke(prompt)
 
     return {
-        "paper_1_id": paper_id_1,
-        "paper_2_id": paper_id_2,
-        "paper_1_chunks_retrieved": len(paper1_results),
-        "paper_2_chunks_retrieved": len(paper2_results),
         "comparison_report": response.content
     }
 
 
-# ---------------- RESEARCH GAP DETECTION ----------------
+# -----------------------------
+# 6. RESEARCH GAP DETECTION
+# -----------------------------
 
 def detect_research_gaps(paper_id_1, paper_id_2):
 
-    paper1 = vector_store.similarity_search(
-        "research limitations challenges future work",
-        k=3,
+    query = (
+        "research limitations challenges future work "
+        "unanswered questions unresolved problems"
+    )
+
+    results_1 = vector_store.similarity_search(
+        query,
+        k=5,
         filter={"paper_id": paper_id_1}
     )
 
-    paper2 = vector_store.similarity_search(
-        "research limitations challenges future work",
-        k=3,
+    results_2 = vector_store.similarity_search(
+        query,
+        k=5,
         filter={"paper_id": paper_id_2}
     )
 
-    if not paper1 or not paper2:
+    if not results_1 or not results_2:
         return {
-            "error": "One or both papers have no retrievable content."
+            "research_gaps":
+            "Unable to detect research gaps. Please ensure both "
+            "papers are uploaded and contain readable text."
         }
 
-    context1 = "\n\n".join(
-        [
-            f"[Page {doc.metadata.get('page_number', 'Unknown')}]\n"
-            f"{doc.page_content}"
-            for doc in paper1
-        ]
-    )
-
-    context2 = "\n\n".join(
-        [
-            f"[Page {doc.metadata.get('page_number', 'Unknown')}]\n"
-            f"{doc.page_content}"
-            for doc in paper2
-        ]
-    )
+    context_1 = build_context(results_1)
+    context_2 = build_context(results_2)
 
     prompt = f"""
 You are an academic research gap analysis assistant.
 
+Analyze the following two research papers and identify
+potential research gaps using ONLY the supplied context.
+
 PAPER 1:
-{context1}
+{context_1}
 
 PAPER 2:
-{context2}
+{context_2}
 
-Identify:
+Analyze:
 
-1. Limitations explicitly mentioned by authors.
-2. Research areas not addressed by either paper.
+1. Limitations explicitly mentioned by the authors.
+2. Research areas not adequately addressed.
 3. Differences in research scope.
-4. Potential future research opportunities.
+4. Unanswered research questions.
+5. Potential future research directions.
 
 Rules:
-- Distinguish author-stated limitations from your own suggestions.
-- Cite page numbers where possible.
-- Do not invent facts.
-- Keep the report concise.
-- Mention when information is unavailable.
+1. Do not invent facts.
+2. Every factual claim must include an inline citation
+   using this exact format: [Page 3].
+3. Only cite page numbers provided in the context.
+4. If information is unavailable, say:
+   Not mentioned in the provided context.
+5. Keep the answer clear and concise.
+6. Do not use outside knowledge.
+
+RESEARCH GAP ANALYSIS:
 """
 
     response = llm.invoke(prompt)
 
     return {
-        "paper_1_id": paper_id_1,
-        "paper_2_id": paper_id_2,
         "research_gaps": response.content
     }
