@@ -161,7 +161,22 @@ These checks do not independently establish factual correctness or citation accu
 ## Project Goal
 
 To develop an intelligent, locally runnable research assistant that simplifies academic paper analysis through retrieval-augmented generation and specialized AI agents.
+## 📸 Project Screenshots
 
+### Dashboard
+![Dashboard](screenshots/dashboard.png)
+
+### Paper Library
+![Paper Library](screenshots/paper-library.png)
+
+### Ask Questions
+![Ask Questions](screenshots/ask-questions.png)
+
+### Compare Papers
+![Compare Papers](screenshots/compare-papers.png)
+
+### Research Gap Detection
+![Research Gap Detection](screenshots/research-gaps.png)
 ---
 
 **Note:** This project is developed as a portfolio project to demonstrate practical skills in Generative AI, RAG, LLM integration, backend development, and multi-agent systems.
