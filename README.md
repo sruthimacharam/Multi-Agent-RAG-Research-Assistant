@@ -49,6 +49,8 @@ The system uses local language models through Ollama, vector embeddings, and Chr
 10. Specialized agents provide additional research analysis.
 11. Evaluation checks and downloadable reports are presented through Streamlit.
 
+
+![System Architecture](docs/architecture.png)
 ## Project Structure
 
 ```text
