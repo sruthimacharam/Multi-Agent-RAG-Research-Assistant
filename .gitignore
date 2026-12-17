@@ -1,0 +1,31 @@
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+env/
+.venv/
+
+# Environment and secrets
+.env
+.env.*
+
+# ChromaDB
+chroma_db/
+
+# Uploaded research papers
+uploaded_papers/
+papers/
+
+# Local data
+paper_library.json
+extracted_text.txt
+installed_packages.txt
+
+# IDE
+.vscode/
+.idea/
+
+# System files
+.DS_Store
+Thumbs.db
